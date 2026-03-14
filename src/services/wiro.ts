@@ -7,7 +7,14 @@ const WIRO_API_SECRET =
 const LLM_RUN_URL = "https://api.wiro.ai/v1/Run/google/gemini-2-5-flash";
 const IMAGE_RUN_URL =
   "https://api.wiro.ai/v1/Run/black-forest-labs/flux-2-klein-base-4b";
+const TTS_RUN_URL = "https://api.wiro.ai/v1/Run/elevenlabs/text-to-speech";
 const TASK_DETAIL_URL = "https://api.wiro.ai/v1/Task/Detail";
+
+const SUSPECT_VOICES = [
+  "29vD33N1CtxCmqQRPOHJ", // Drew
+  "EXAVITQu4vr4xnSDxMaL", // Sarah
+  "JBFqnCBsd6RMkjVDRZzb", // George
+];
 
 const TERMINAL_STATUSES = ["task_postprocess_end", "task_cancel"];
 
@@ -234,6 +241,34 @@ async function submitLLMTask(
   const data: RunTaskResponse = await res.json();
   if (!data.result || data.errors.length > 0) {
     throw new Error(`LLM submit failed: ${data.errors.join(", ")}`);
+  }
+
+  return data.taskid;
+}
+
+async function submitTTSTask(text: string, voiceId: string): Promise<string> {
+  const headers = getAuthHeaders();
+
+  const formData = new FormData();
+  formData.append("prompt", text);
+  formData.append("model", "eleven_flash_v2_5");
+  formData.append("voice", voiceId);
+  formData.append("outputFormat", "mp3_44100_128");
+
+  const res = await fetch(TTS_RUN_URL, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Wiro TTS error (${res.status}): ${t}`);
+  }
+
+  const data: RunTaskResponse = await res.json();
+  if (!data.result || data.errors.length > 0) {
+    throw new Error(`TTS submit failed: ${data.errors.join(", ")}`);
   }
 
   return data.taskid;
@@ -467,4 +502,54 @@ export async function generateAllImages(
   }
 
   return images;
+}
+
+export type GameAudio = Record<string, string>;
+
+const NARRATOR_VOICE = "CwhRBWXzGAHq8TQ4Fs17"; // Roger
+
+export async function generateAllAudio(
+  scenario: GameScenario,
+  onStatusChange?: (status: string) => void,
+): Promise<GameAudio> {
+  const jobs = [
+    {
+      id: "narrator",
+      text: scenario.scene.narratorText,
+      voice: NARRATOR_VOICE,
+    },
+    ...scenario.suspects.map((s, i) => ({
+      id: s.id,
+      text: s.initialTestimony,
+      voice: SUSPECT_VOICES[i % SUSPECT_VOICES.length],
+    })),
+  ];
+
+  console.log(`[Wiro] Submitting ${jobs.length} TTS tasks in parallel...`);
+
+  const taskIds = await Promise.all(
+    jobs.map(async (job) => {
+      const taskId = await submitTTSTask(job.text, job.voice);
+      console.log(`[Wiro] TTS task submitted: ${job.id} → ${taskId}`);
+      return { ...job, taskId };
+    }),
+  );
+
+  let completed = 0;
+  const results = await Promise.all(
+    taskIds.map(async ({ id, taskId }) => {
+      const url = await pollForImage(taskId);
+      completed++;
+      onStatusChange?.(`Sesler: ${completed}/${jobs.length}`);
+      console.log(`[Wiro] TTS ready: ${id} → ${url}`);
+      return { id, url };
+    }),
+  );
+
+  const audio: GameAudio = {};
+  for (const { id, url } of results) {
+    audio[id] = url;
+  }
+
+  return audio;
 }
