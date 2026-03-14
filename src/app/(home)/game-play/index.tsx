@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { Image } from "expo-image";
+import { useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import React from "react";
 import {
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../components/app-text";
 import type { UsageVariant } from "../../../components/component-presentation/types";
 import { UsageVariantFlatList } from "../../../components/component-presentation/usage-variant-flatlist";
+import { setGameData } from "../../../services/game-store";
 import {
   generateGameScenario,
   generateImage,
@@ -173,10 +175,12 @@ const SuspectCard = ({
   suspect,
   imageUrl,
   audioUrl,
+  onInterrogate,
 }: {
   suspect: GameScenario["suspects"][number];
   imageUrl: string;
   audioUrl: string;
+  onInterrogate: () => void;
 }) => {
   const player = useAudioPlayer({ uri: audioUrl });
   const status = useAudioPlayerStatus(player);
@@ -195,7 +199,7 @@ const SuspectCard = ({
       <View className="flex-row">
         <Image
           source={{ uri: imageUrl }}
-          style={{ width: 110, height: 140 }}
+          style={{ width: 110, height: 160 }}
           contentFit="cover"
         />
         <View className="flex-1 p-3 gap-1 justify-center">
@@ -203,29 +207,46 @@ const SuspectCard = ({
           <AppText className="text-xs text-muted">
             {suspect.relationship}
           </AppText>
-          <Pressable
-            onPress={togglePlay}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              backgroundColor: "rgba(100,100,255,0.15)",
-              paddingHorizontal: 12,
-              paddingVertical: 8,
-              borderRadius: 10,
-              alignSelf: "flex-start",
-              marginTop: 8,
-            }}
-          >
-            <Ionicons
-              name={status.playing ? "pause" : "play"}
-              size={14}
-              color="#818cf8"
-            />
-            <AppText className="text-sm" style={{ color: "#818cf8" }}>
-              {status.playing ? "Durdur" : "İfadeyi Dinle"}
-            </AppText>
-          </Pressable>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+            <Pressable
+              onPress={togglePlay}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                backgroundColor: "rgba(100,100,255,0.15)",
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 10,
+              }}
+            >
+              <Ionicons
+                name={status.playing ? "pause" : "play"}
+                size={14}
+                color="#818cf8"
+              />
+              <AppText className="text-sm" style={{ color: "#818cf8" }}>
+                {status.playing ? "Durdur" : "Dinle"}
+              </AppText>
+            </Pressable>
+            <Pressable
+              onPress={onInterrogate}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                backgroundColor: "rgba(239,68,68,0.15)",
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 10,
+              }}
+            >
+              <Ionicons name="chatbubble-ellipses" size={14} color="#ef4444" />
+              <AppText className="text-sm" style={{ color: "#ef4444" }}>
+                Sorgula
+              </AppText>
+            </Pressable>
+          </View>
         </View>
       </View>
     </Surface>
@@ -235,9 +256,11 @@ const SuspectCard = ({
 const SuspectsStep = ({
   scenario,
   assets,
+  onInterrogate,
 }: {
   scenario: GameScenario;
   assets: SuspectAssets;
+  onInterrogate: (suspectId: string) => void;
 }) => {
   const insets = useSafeAreaInsets();
 
@@ -258,7 +281,7 @@ const SuspectsStep = ({
           Şüpheliler
         </AppText>
         <AppText className="text-sm text-muted text-center mb-2">
-          Her birinin ifadesini dinleyin
+          Her birinin ifadesini dinleyin ve sorgulayın
         </AppText>
         {scenario.suspects.map((suspect) => (
           <SuspectCard
@@ -266,6 +289,7 @@ const SuspectsStep = ({
             suspect={suspect}
             imageUrl={assets.images[suspect.id]}
             audioUrl={assets.audio[suspect.id]}
+            onInterrogate={() => onInterrogate(suspect.id)}
           />
         ))}
       </ScrollView>
@@ -276,6 +300,7 @@ const SuspectsStep = ({
 // ── Main Screen ──────────────────────────────────────────────────────────────
 
 export default function GamePlayScreen() {
+  const router = useRouter();
   const [scenario, setScenario] = React.useState<GameScenario | null>(null);
   const [sceneAssets, setSceneAssets] = React.useState<SceneAssets | null>(
     null,
@@ -360,6 +385,16 @@ export default function GamePlayScreen() {
             audMap[s.id] = auds[i];
           });
           setSuspectAssets({ images: imgMap, audio: audMap });
+          const voiceMap: Record<string, string> = {};
+          result.suspects.forEach((s, i) => {
+            voiceMap[s.id] = SUSPECT_VOICES[i % SUSPECT_VOICES.length];
+          });
+          setGameData({
+            scenario: result,
+            suspectImages: imgMap,
+            suspectAudio: audMap,
+            suspectVoices: voiceMap,
+          });
           console.log("[GamePlay] Step 3 ready: Suspects");
         }
       });
@@ -407,11 +442,27 @@ export default function GamePlayScreen() {
     });
   }
 
+  const handleInterrogate = React.useCallback(
+    (suspectId: string) => {
+      router.push({
+        pathname: "/(home)/game-play/interrogation",
+        params: { suspectId },
+      });
+    },
+    [router],
+  );
+
   if (scenario && suspectAssets) {
     steps.push({
       value: "suspects",
       label: "Şüpheliler",
-      content: <SuspectsStep scenario={scenario} assets={suspectAssets} />,
+      content: (
+        <SuspectsStep
+          scenario={scenario}
+          assets={suspectAssets}
+          onInterrogate={handleInterrogate}
+        />
+      ),
     });
   }
 

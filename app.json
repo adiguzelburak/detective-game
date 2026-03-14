@@ -40,7 +40,13 @@
       ],
       "expo-font",
       "expo-image",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Sorgulama sırasında ses kaydı için mikrofon erişimi gereklidir."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

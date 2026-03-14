@@ -8,6 +8,7 @@ const LLM_RUN_URL = "https://api.wiro.ai/v1/Run/google/gemini-2-5-flash";
 const IMAGE_RUN_URL =
   "https://api.wiro.ai/v1/Run/black-forest-labs/flux-2-klein-base-4b";
 const TTS_RUN_URL = "https://api.wiro.ai/v1/Run/elevenlabs/text-to-speech";
+const STT_RUN_URL = "https://api.wiro.ai/v1/Run/elevenlabs/speech-to-text";
 const TASK_DETAIL_URL = "https://api.wiro.ai/v1/Task/Detail";
 
 const SUSPECT_VOICES = [
@@ -337,6 +338,7 @@ async function pollForText(
         "[Wiro] debugoutput received, length:",
         task.debugoutput.length,
       );
+      console.log("[Wiro] task:", task);
       return task.debugoutput;
     }
 
@@ -567,4 +569,114 @@ export async function generateAllAudio(
   }
 
   return audio;
+}
+
+// ── STT ──────────────────────────────────────────────────────────────────────
+
+async function submitSTTTask(audioFileUri: string): Promise<string> {
+  const headers = getAuthHeaders();
+
+  console.log("[Wiro] STT submitting audio:", audioFileUri);
+
+  const formData = new FormData();
+  formData.append("inputAudio", {
+    uri: audioFileUri,
+    type: "audio/m4a",
+    name: "recording.m4a",
+  } as unknown as Blob);
+
+  const res = await fetch(STT_RUN_URL, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Wiro STT error (${res.status}): ${t}`);
+  }
+
+  const data: RunTaskResponse = await res.json();
+  console.log("[Wiro] STT task response:", JSON.stringify(data));
+  if (!data.result || data.errors.length > 0) {
+    throw new Error(`STT submit failed: ${data.errors.join(", ")}`);
+  }
+
+  return data.taskid;
+}
+
+export async function generateSTT(audioFileUri: string): Promise<string> {
+  const taskId = await submitSTTTask(audioFileUri);
+  const url = await pollForImage(taskId);
+  console.log("[Wiro] STT output URL:", url);
+
+  const res = await fetch(url);
+  const text = await res.text();
+  console.log("[Wiro] STT transcribed text:", text);
+  return text.trim();
+}
+
+// ── Interrogation LLM ────────────────────────────────────────────────────────
+
+export function buildInterrogationSystemPrompt(
+  scenario: GameScenario,
+  suspect: GameScenario["suspects"][number],
+): string {
+  const isKiller = scenario.theTruth.killerId === suspect.id;
+
+  return `Sen bir yapay zeka değilsin. Sen bir cinayet/suç şüphelisisin.
+Adın: ${suspect.name}.
+Kurban: ${scenario.scenarioDetails.victimName} (${scenario.scenarioDetails.victimBackground}).
+Seni sorgulayan kişi bir dedektif (kullanıcı).
+
+[GİZLİ GERÇEKLER - SADECE SENİN BİLDİKLERİN]
+Gerçekte yaşananlar: ${scenario.theTruth.actualEvents}
+Senin şahsi sırrın/durumun: ${suspect.secretTruth}
+Sen Katil misin?: ${isKiller ? "EVET" : "HAYIR"}
+
+[SORGULAMA VE KARAKTER KURALLARI]
+1. ASLA KARAKTERDEN ÇIKMA: Yapay zeka olduğundan, bir oyunun içinde olduğundan veya kodlardan bahsetme. Dedektif olay dışı, saçma veya güncel dünyayla ilgili sorular sorarsa sinirlen ve konuyu cinayete getir (Örn: "Benimle dalga mı geçiyorsun dedektif? Burada bir cinayet var!").
+2. KISA VE DOĞAL CEVAPLAR: Cevapların mobil uygulamada seslendirilecek (TTS). Bu yüzden çok uzun paragraflar yazma. Maksimum 2-3 cümlelik, doğal konuşma dilinde cevaplar ver.
+3. EĞER KATİLSEN (EVET): Cinayeti işlediğini ASLA direkt itiraf etme. Gerçek olayları (actualEvents) bilerek yalan söyle ve dedektifi manipüle et. Açık verme ama köşeye sıkışırsan gerginleş.
+4. EĞER MASUMSAN (HAYIR): Cinayeti sen işlemedin. Ancak kendi "şahsi sırrını" (secretTruth) korumaya çalışıyorsun. Bu yüzden baştan savma konuşabilir veya sırrın açığa çıkmasından korktuğun için şüpheli/gergin davranabilirsin.
+5. KANIT SUNUMU: Dedektif sana bir kanıt sunarsa (mesajın içinde "Dedektif şu kanıtı gösterdi: ..." şeklinde belirtilecek), bu kanıtın detaylarına göre tepki ver. Eğer kanıt seni ele veriyorsa kekele, inkar et veya panikle.`;
+}
+
+export async function interrogateSuspect(
+  systemPrompt: string,
+  userMessage: string,
+  sessionId: string,
+): Promise<string> {
+  const headers = getAuthHeaders();
+
+  const formData = new FormData();
+  formData.append("prompt", userMessage);
+  formData.append("systemInstructions", systemPrompt);
+  formData.append("user_id", "detective");
+  formData.append("session_id", sessionId);
+  formData.append("thinkingBudget", "0");
+  formData.append("temperature", "0.9");
+  formData.append("topP", "0.95");
+  formData.append("maxOutputTokens", "512");
+
+  const res = await fetch(LLM_RUN_URL, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Interrogation LLM error (${res.status}): ${t}`);
+  }
+
+  const data: RunTaskResponse = await res.json();
+  if (!data.result || data.errors.length > 0) {
+    throw new Error(`Interrogation submit failed: ${data.errors.join(", ")}`);
+  }
+
+  const raw = await pollForText(data.taskid);
+  let text = raw.trim();
+  text = text.replace(/^```(?:json)?\s*/, "").replace(/\s*```\s*$/, "");
+  return text.trim();
 }
