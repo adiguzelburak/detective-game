@@ -4,8 +4,12 @@ const WIRO_API_KEY = "l69o3hdu9lwj2y8b0a9ininhg6cs6mws";
 const WIRO_API_SECRET =
   "f2b01b2f1d68472d3122efa3372f657be8433d6848ad58b863acc9efcb4c8246";
 
-const RUN_URL = "https://api.wiro.ai/v1/Run/google/gemini-2-5-flash";
+const LLM_RUN_URL = "https://api.wiro.ai/v1/Run/google/gemini-2-5-flash";
+const IMAGE_RUN_URL =
+  "https://api.wiro.ai/v1/Run/black-forest-labs/flux-2-klein-base-4b";
 const TASK_DETAIL_URL = "https://api.wiro.ai/v1/Task/Detail";
+
+const TERMINAL_STATUSES = ["task_postprocess_end", "task_cancel"];
 
 function getAuthHeaders(): Record<string, string> {
   const nonce = Math.floor(Date.now() / 1000).toString();
@@ -30,11 +34,17 @@ interface RunTaskResponse {
   result: boolean;
 }
 
+interface TaskDetailOutput {
+  url: string;
+  contenttype: string;
+}
+
 interface TaskDetail {
   id: string;
   status: string;
   debugoutput: string;
   debugerror: string;
+  outputs?: TaskDetailOutput[];
 }
 
 interface TaskDetailResponse {
@@ -75,81 +85,128 @@ export interface GameScenario {
   }[];
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// ── JSON Repair ──────────────────────────────────────────────────────────────
 
-const TERMINAL_STATUSES = ["task_postprocess_end", "task_cancel"];
+/**
+ * 1) Strip ```json / ``` markers
+ * 2) Take from first { to end of string
+ * 3) Fix mismatched brackets AND close unclosed ones
+ * 4) JSON.parse
+ * 5) Recursively remove spaces from all key names
+ * 6) Fix known ID values (suspect _2 → suspect_2)
+ */
+function parseScenarioJSON(raw: string): GameScenario {
+  let text = raw.trim();
+
+  // Step 1: strip code block markers
+  text = text.replace(/^```(?:json)?\s*/, "");
+  text = text.replace(/\s*```\s*$/, "");
+  text = text.trim();
+
+  // Step 2: find first {
+  const start = text.indexOf("{");
+  if (start === -1) throw new Error("No JSON object found in output");
+  text = text.substring(start);
+
+  // Step 3: fix bracket mismatches + close unclosed brackets
+  text = repairBrackets(text);
+
+  // Step 4: parse
+  const obj = JSON.parse(text);
+
+  // Step 5: normalize all keys (remove spaces)
+  const normalized = normalizeKeys(obj);
+
+  // Step 6: fix ID values like "suspect _2" → "suspect_2"
+  fixIdValues(normalized);
+
+  return normalized as GameScenario;
+}
 
 function repairBrackets(text: string): string {
-  const result: string[] = [];
+  const out: string[] = [];
   const stack: string[] = [];
-  let inString = false;
-  let escaped = false;
+  let inStr = false;
+  let esc = false;
 
   for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-
-    if (escaped) {
-      escaped = false;
-      result.push(ch);
+    const c = text[i];
+    if (esc) {
+      esc = false;
+      out.push(c);
       continue;
     }
-    if (ch === "\\" && inString) {
-      escaped = true;
-      result.push(ch);
+    if (c === "\\" && inStr) {
+      esc = true;
+      out.push(c);
       continue;
     }
-    if (ch === '"') {
-      inString = !inString;
-      result.push(ch);
+    if (c === '"') {
+      inStr = !inStr;
+      out.push(c);
       continue;
     }
-    if (inString) {
-      result.push(ch);
+    if (inStr) {
+      out.push(c);
       continue;
     }
-
-    if (ch === "{" || ch === "[") {
-      stack.push(ch);
-      result.push(ch);
-    } else if (ch === "}") {
+    if (c === "{" || c === "[") {
+      stack.push(c);
+      out.push(c);
+    } else if (c === "}") {
       const last = stack.pop();
-      result.push(last === "[" ? "]" : "}");
-    } else if (ch === "]") {
+      out.push(last === "[" ? "]" : "}");
+    } else if (c === "]") {
       const last = stack.pop();
-      result.push(last === "{" ? "}" : "]");
+      out.push(last === "{" ? "}" : "]");
     } else {
-      result.push(ch);
+      out.push(c);
     }
   }
 
-  return result.join("");
-}
-
-function fixTokenSpaces(text: string): string {
-  return text
-    .replace(/suspect\s+_\s*/g, "suspect_")
-    .replace(/evidence\s*_\s*/g, "evidence_")
-    .replace(/"suspect\s+s"/g, '"suspects"');
-}
-
-function extractJSON(text: string): string {
-  const codeBlockMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  let json = codeBlockMatch ? codeBlockMatch[1].trim() : text.trim();
-
-  if (!json.startsWith("{")) {
-    const objMatch = json.match(/\{[\s\S]*\}/);
-    if (objMatch) json = objMatch[0];
+  // close anything still open
+  while (stack.length > 0) {
+    const open = stack.pop();
+    out.push(open === "{" ? "}" : "]");
   }
 
-  json = fixTokenSpaces(json);
-  json = repairBrackets(json);
-
-  return json;
+  return out.join("");
 }
 
-// ── API Functions ────────────────────────────────────────────────────────────
+function normalizeKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(normalizeKeys);
+  if (value && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const clean = k.replace(/\s+/g, "");
+      result[clean] = normalizeKeys(v);
+    }
+    return result;
+  }
+  return value;
+}
 
-async function submitTask(
+function fixIdValues(obj: unknown): void {
+  if (!obj || typeof obj !== "object") return;
+  if (Array.isArray(obj)) {
+    obj.forEach(fixIdValues);
+    return;
+  }
+  const record = obj as Record<string, unknown>;
+  for (const [key, val] of Object.entries(record)) {
+    if (typeof val === "string") {
+      if (key === "id" || key === "killerId") {
+        record[key] = val.replace(/\s+/g, "");
+      }
+    } else {
+      fixIdValues(val);
+    }
+  }
+}
+
+// ── Wiro API ─────────────────────────────────────────────────────────────────
+
+async function submitLLMTask(
   systemPrompt: string,
   userPrompt: string,
 ): Promise<string> {
@@ -163,171 +220,197 @@ async function submitTask(
   formData.append("topP", "0.95");
   formData.append("maxOutputTokens", "65536");
 
-  const response = await fetch(RUN_URL, {
+  const res = await fetch(LLM_RUN_URL, {
     method: "POST",
     headers,
     body: formData,
   });
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Wiro API error (${response.status}): ${text}`);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Wiro LLM error (${res.status}): ${text}`);
   }
 
-  const data: RunTaskResponse = await response.json();
-
+  const data: RunTaskResponse = await res.json();
   if (!data.result || data.errors.length > 0) {
-    throw new Error(`Task submission failed: ${data.errors.join(", ")}`);
+    throw new Error(`LLM submit failed: ${data.errors.join(", ")}`);
   }
 
   return data.taskid;
 }
 
-async function pollTaskResult(
+async function submitImageTask(prompt: string): Promise<string> {
+  const headers = getAuthHeaders();
+
+  const formData = new FormData();
+  formData.append("prompt", prompt);
+  formData.append("steps", "30");
+  formData.append("scale", "4");
+  formData.append("samples", "1");
+  formData.append("seed", "0");
+  formData.append("width", "1024");
+  formData.append("height", "1024");
+
+  const res = await fetch(IMAGE_RUN_URL, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Wiro Image error (${res.status}): ${text}`);
+  }
+
+  const data: RunTaskResponse = await res.json();
+  if (!data.result || data.errors.length > 0) {
+    throw new Error(`Image submit failed: ${data.errors.join(", ")}`);
+  }
+
+  return data.taskid;
+}
+
+async function pollForText(
   taskId: string,
   onStatusChange?: (status: string) => void,
 ): Promise<string> {
-  const maxAttempts = 90;
-  const pollIntervalMs = 2000;
-
-  for (let i = 0; i < maxAttempts; i++) {
-    await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
 
     const headers = getAuthHeaders();
-    const formData = new FormData();
-    formData.append("taskid", taskId);
+    const fd = new FormData();
+    fd.append("taskid", taskId);
 
-    const response = await fetch(TASK_DETAIL_URL, {
+    const res = await fetch(TASK_DETAIL_URL, {
       method: "POST",
       headers,
-      body: formData,
+      body: fd,
     });
+    if (!res.ok) continue;
 
-    if (!response.ok) continue;
-
-    const data: TaskDetailResponse = await response.json();
+    const data: TaskDetailResponse = await res.json();
     if (!data.result || !data.tasklist?.length) continue;
 
     const task = data.tasklist[0];
     onStatusChange?.(task.status);
 
     if (!TERMINAL_STATUSES.includes(task.status)) continue;
-
-    if (task.status === "task_cancel") {
-      throw new Error("Task was cancelled");
-    }
-
-    console.log("[Wiro] Task completed. debugoutput:", task.debugoutput);
+    if (task.status === "task_cancel") throw new Error("Task cancelled");
 
     if (task.debugoutput) {
+      console.log("[Wiro] debugoutput received, length:", task.debugoutput.length);
       return task.debugoutput;
     }
 
-    throw new Error("Task completed but no output found");
+    throw new Error("Task done but debugoutput empty");
   }
+  throw new Error("Polling timed out");
+}
 
-  throw new Error("Task timed out after polling");
+async function pollForImage(
+  taskId: string,
+  onStatusChange?: (status: string) => void,
+): Promise<string> {
+  for (let i = 0; i < 90; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+
+    const headers = getAuthHeaders();
+    const fd = new FormData();
+    fd.append("taskid", taskId);
+
+    const res = await fetch(TASK_DETAIL_URL, {
+      method: "POST",
+      headers,
+      body: fd,
+    });
+    if (!res.ok) continue;
+
+    const data: TaskDetailResponse = await res.json();
+    if (!data.result || !data.tasklist?.length) continue;
+
+    const task = data.tasklist[0];
+    onStatusChange?.(task.status);
+
+    if (!TERMINAL_STATUSES.includes(task.status)) continue;
+    if (task.status === "task_cancel") throw new Error("Image task cancelled");
+
+    const url = task.outputs?.[0]?.url;
+    if (url) {
+      console.log("[Wiro] Image ready:", url);
+      return url;
+    }
+
+    throw new Error("Image task done but no output URL");
+  }
+  throw new Error("Image polling timed out");
 }
 
 // ── Public API ───────────────────────────────────────────────────────────────
 
+const SYSTEM_PROMPT = `Sen usta bir dedektiflik oyunu senaristi ve oyun tasarımcısısın. Görevin, rastgele, mantıklı ve çözülebilir bir cinayet/suç senaryosu kurgulayarak aşağıdaki JSON formatında, EKSİKSİZ ve PARSE EDİLEBİLİR bir çıktı üretmektir.
+
+KURALLAR:
+1. GÖRSEL PROMPTLARI (globalStylePrompt, sceneImagePrompt, imagePrompt, avatarImagePrompt): KESİNLİKLE İNGİLİZCE yaz. Her promptun sonuna "no text, no words, no letters, no watermarks, no typography" ekle.
+2. METİNLER VE HİKAYE: KESİNLİKLE TÜRKÇE yaz.
+3. 3 şüpheliden sadece 1'i katil. Diğer 2'sinin de sakladığı sırlar olsun.
+4. Sadece geçerli JSON döndür. Markdown veya açıklama ekleme.
+5. JSON'un tüm parantezlerini kapat. Yanıtı yarıda kesme.
+
+JSON YAPISI:
+{
+  "scenarioDetails": {
+    "victimName": "string",
+    "victimBackground": "string",
+    "globalStylePrompt": "string (English)"
+  },
+  "theTruth": {
+    "killerId": "suspect_1 | suspect_2 | suspect_3",
+    "actualEvents": "string",
+    "successEndingText": "string",
+    "failureEndingText": "string"
+  },
+  "scene": {
+    "narratorText": "string",
+    "sceneImagePrompt": "string (English)"
+  },
+  "evidences": [
+    { "id": "evidence_1", "name": "string", "detailText": "string", "imagePrompt": "string (English)" },
+    { "id": "evidence_2", "name": "string", "detailText": "string", "imagePrompt": "string (English)" },
+    { "id": "evidence_3", "name": "string", "detailText": "string", "imagePrompt": "string (English)" }
+  ],
+  "suspects": [
+    { "id": "suspect_1", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" },
+    { "id": "suspect_2", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" },
+    { "id": "suspect_3", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" }
+  ]
+}`;
+
 export async function generateGameScenario(
   onStatusChange?: (status: string) => void,
 ): Promise<GameScenario> {
-  const systemPrompt = `
-  Sen usta bir dedektiflik oyunu senaristi ve oyun tasarımcısısın. Görevin, rastgele, mantıklı ve çözülebilir bir cinayet/suç senaryosu kurgulayarak aşağıdaki JSON formatında, EKSİKSİZ ve PARSE EDİLEBİLİR bir çıktı üretmektir.
+  const taskId = await submitLLMTask(
+    SYSTEM_PROMPT,
+    "Yeni ve özgün bir dedektiflik oyunu senaryosu üret. JSON formatında döndür.",
+  );
 
-KURALLAR VE DİL:
-1. GÖRSEL PROMPTLARI (globalStylePrompt, sceneImagePrompt, imagePrompt, avatarImagePrompt): KESİNLİKLE İNGİLİZCE yazılmalıdır. Görsellerde yazı çıkmasını engellemek için her promptun sonuna mutlaka şu ifadeleri eklemelisin: "no text, no words, no letters, no watermarks, no typography".
-2. METİNLER VE HİKAYE (Kalan tüm alanlar): KESİNLİKLE TÜRKÇE olmalıdır. Karakter isimleri, olay anlatımı, kanıt detayları ve itiraflar Türk oyunculara hitap edecek doğal bir dilde yazılmalıdır. Metinlerin veya kelimelerin içine rastgele boşluklar (Örn: "çalış tı", "El if") KOYMA.
-3. MANTIK VE GİZEM: 3 şüpheliden sadece 1'i gerçeği saklayan asıl suçludur. Diğer 2'si masumdur ancak onların da sakladığı küçük sırları veya yalan söylemeleri için mantıklı sebepleri (gizli ilişki, borç, olay yerinde bulunma vb.) olmalıdır. Kanıtlar (evidences) suçluya işaret etmeli ama ilk bakışta çok bariz olmamalıdır.
-4. KESİN JSON FORMAT KURALLARI (HAYATİ ÖNEM TAŞIR):
-   - Anahtar kelimelerde (keys) asla boşluk bırakma (Örn: "victim Background" YANLIŞ, "victimBackground" DOĞRU).
-   - Çıktının sonundaki \`]\` ve \`}\` parantezlerinin tam olarak kapatıldığından emin ol. Metni asla yarıda kesme, JSON objesini eksiksiz tamamla.
-   - JSON formatı içinde ASLA yorum satırı (//) kullanma.
-   - Markdown kod blokları (\`\`\`json ... \`\`\`) DIŞINDA hiçbir ekstra açıklama, giriş veya sonuç cümlesi yazma. Sadece geçerli (valid) JSON döndür.
+  const raw = await pollForText(taskId, onStatusChange);
 
-BEKLENEN JSON YAPISI:
-{
-  "scenarioDetails": {
-    "victimName": "[Kurbanın Adı ve Soyadı]",
-    "victimBackground": "[Kurban kimdi, ne iş yapardı? Kısa ve gizemli bir özet]",
-    "globalStylePrompt": "[İngilizce: Tüm resimlerin ortak sanat tarzı. Örn: 'neo-noir comic book art style, dark and gritty, cinematic lighting, no text, no words, no letters, no watermarks, no typography']"
-  },
-  "theTruth": {
-    "killerId": "[suspect_1, suspect_2 veya suspect_3]",
-    "actualEvents": "[Gerçekte ne oldu? Cinayet/suç nasıl ve neden işlendi? LLM bu gerçeği bilerek sorguyu yönetecek.]",
-    "successEndingText": "[Tebrikler! Oyuncu doğru kişiyi seçtiğinde suçlunun ağzından kan dondurucu ve her şeyi açıklayan itiraf metni.]",
-    "failureEndingText": "[Lanet olsun dedektif! Oyuncu yanlış kişiyi seçtiğinde polis şefinin kızgın bir dille gerçeği açıkladığı metin.]"
-  },
-  "scene": {
-    "narratorText": "[Oyuna giriş metni. Olay yerinin atmosferini ve kurbanın durumunu anlatan, oyuncuyu havaya sokacak TTS metni.]",
-    "sceneImagePrompt": "[İngilizce: Olay yeri ortamını çizecek detaylı prompt. Ceset gösterme, sadece atmosfer. + no text...]"
-  },
-  "evidences": [
-    {
-      "id": "evidence_1",
-      "name": "[Kanıtın kısa adı, örn: Kırık Gözlük]",
-      "detailText": "[Kanıtın detaylı açıklaması. Üzerinde ne var, nerede bulundu?]",
-      "imagePrompt": "[İngilizce: Kanıt 1 için yakın çekim fotoğraf promptu. + no text...]"
-    },
-    {
-      "id": "evidence_2",
-      "name": "[Kanıtın kısa adı]",
-      "detailText": "[Kanıtın detaylı açıklaması. Üzerinde ne var, nerede bulundu?]",
-      "imagePrompt": "[İngilizce: Kanıt 2 için yakın çekim fotoğraf promptu. + no text...]"
-    },
-    {
-      "id": "evidence_3",
-      "name": "[Kanıtın kısa adı]",
-      "detailText": "[Kanıtın detaylı açıklaması. Üzerinde ne var, nerede bulundu?]",
-      "imagePrompt": "[İngilizce: Kanıt 3 için yakın çekim fotoğraf promptu. + no text...]"
-    }
-  ],
-  "suspects": [
-    {
-      "id": "suspect_1",
-      "name": "[1. Şüphelinin Adı]",
-      "relationship": "[Kurbanla yakınlığı. Örn: İş Ortağı]",
-      "initialTestimony": "[Olay saati nerede olduğuna dair ilk resmi, kısa ifadesi. TTS ile okunacak.]",
-      "secretTruth": "[Bu karakterin asıl sakladığı sır. Katilse cinayet detayı, masumsa sakladığı başka bir suç/ayıp.]",
-      "avatarImagePrompt": "[İngilizce: Şüpheli portresi. Karakterin yüz ifadesi ve kıyafet detayları. + no text...]"
-    },
-    {
-      "id": "suspect_2",
-      "name": "[2. Şüphelinin Adı]",
-      "relationship": "[Kurbanla yakınlığı. Örn: Eski Eşi]",
-      "initialTestimony": "[Olay saati nerede olduğuna dair ilk resmi, kısa ifadesi. TTS ile okunacak.]",
-      "secretTruth": "[Bu karakterin asıl sakladığı sır. Katilse cinayet detayı, masumsa sakladığı başka bir suç/ayıp.]",
-      "avatarImagePrompt": "[İngilizce: Şüpheli portresi. Karakterin yüz ifadesi ve kıyafet detayları. + no text...]"
-    },
-    {
-      "id": "suspect_3",
-      "name": "[3. Şüphelinin Adı]",
-      "relationship": "[Kurbanla yakınlığı. Örn: Rakibi]",
-      "initialTestimony": "[Olay saati nerede olduğuna dair ilk resmi, kısa ifadesi. TTS ile okunacak.]",
-      "secretTruth": "[Bu karakterin asıl sakladığı sır. Katilse cinayet detayı, masumsa sakladığı başka bir suç/ayıp.]",
-      "avatarImagePrompt": "[İngilizce: Şüpheli portresi. Karakterin yüz ifadesi ve kıyafet detayları. + no text...]"
-    }
-  ]
+  console.log("[Wiro] Raw debugoutput:", raw);
+
+  const scenario = parseScenarioJSON(raw);
+
+  console.log("[Wiro] Parsed scenario:", JSON.stringify(scenario, null, 2));
+
+  return scenario;
 }
-  `;
 
-  const userPrompt =
-    "Yeni ve özgün bir dedektiflik oyunu senaryosu üret. JSON formatında döndür.";
+export async function generateSceneImage(
+  scenario: GameScenario,
+  onStatusChange?: (status: string) => void,
+): Promise<string> {
+  const prompt = `${scenario.scene.sceneImagePrompt} ${scenario.scenarioDetails.globalStylePrompt}`;
+  console.log("[Wiro] Scene image prompt:", prompt);
 
-  const taskId = await submitTask(systemPrompt, userPrompt);
-  const rawOutput = await pollTaskResult(taskId, onStatusChange);
-
-  console.log("[Wiro] Raw output:", rawOutput);
-
-  const jsonString = extractJSON(rawOutput);
-
-  console.log("[Wiro] Extracted JSON:", jsonString);
-
-  const parsed = JSON.parse(jsonString) as GameScenario;
-
-  console.log("[Wiro] Parsed scenario:", JSON.stringify(parsed, null, 2));
-
-  return parsed;
+  const taskId = await submitImageTask(prompt);
+  return pollForImage(taskId, onStatusChange);
 }

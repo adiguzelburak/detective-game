@@ -25,6 +25,7 @@ import type { UsageVariant } from "../../../components/component-presentation/ty
 import { UsageVariantFlatList } from "../../../components/component-presentation/usage-variant-flatlist";
 import {
   generateGameScenario,
+  generateSceneImage,
   type GameScenario,
 } from "../../../services/wiro";
 
@@ -322,37 +323,49 @@ const CHECKBOX_VARIANTS: UsageVariant[] = [
 
 export default function GamePlayScreen() {
   const [scenario, setScenario] = React.useState<GameScenario | null>(null);
+  const [sceneImageUrl, setSceneImageUrl] = React.useState<string | null>(null);
   const [taskStatus, setTaskStatus] = React.useState<string>("idle");
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
 
-    async function fetchScenario() {
+    async function loadGame() {
       try {
-        setTaskStatus("submitting");
+        setTaskStatus("Senaryo oluşturuluyor...");
         setError(null);
 
         const result = await generateGameScenario((status) => {
-          if (!cancelled) setTaskStatus(status);
+          if (!cancelled) setTaskStatus(`Senaryo: ${status}`);
         });
 
-        if (!cancelled) {
-          setScenario(result);
-          setTaskStatus("done");
-          console.log("[GamePlay] Scenario loaded:", result.scenarioDetails.victimName);
-        }
+        if (cancelled) return;
+
+        setScenario(result);
+        console.log("[GamePlay] Scenario loaded:", result.scenarioDetails.victimName);
+
+        setTaskStatus("Sahne görseli oluşturuluyor...");
+
+        const imageUrl = await generateSceneImage(result, (status) => {
+          if (!cancelled) setTaskStatus(`Görsel: ${status}`);
+        });
+
+        if (cancelled) return;
+
+        setSceneImageUrl(imageUrl);
+        setTaskStatus("done");
+        console.log("[GamePlay] Scene image ready:", imageUrl);
       } catch (err) {
         if (!cancelled) {
           const message = err instanceof Error ? err.message : "Bilinmeyen hata";
           setError(message);
           setTaskStatus("error");
-          console.error("[GamePlay] Scenario fetch failed:", message);
+          console.error("[GamePlay] Load failed:", message);
         }
       }
     }
 
-    fetchScenario();
+    loadGame();
     return () => {
       cancelled = true;
     };
@@ -371,15 +384,11 @@ export default function GamePlayScreen() {
     );
   }
 
-  if (!scenario) {
+  if (taskStatus !== "done") {
     return (
       <View className="flex-1 items-center justify-center gap-4">
         <ActivityIndicator size="large" />
-        <AppText className="text-muted text-sm">
-          {taskStatus === "submitting"
-            ? "Senaryo oluşturuluyor..."
-            : `Bekleniyor... (${taskStatus})`}
-        </AppText>
+        <AppText className="text-muted text-sm">{taskStatus}</AppText>
       </View>
     );
   }
