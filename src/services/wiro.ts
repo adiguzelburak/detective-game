@@ -506,6 +506,21 @@ export async function generateAllImages(
 
 export type GameAudio = Record<string, string>;
 
+export { NARRATOR_VOICE, SUSPECT_VOICES };
+
+export async function generateImage(prompt: string): Promise<string> {
+  const taskId = await submitImageTask(prompt);
+  return pollForImage(taskId);
+}
+
+export async function generateTTS(
+  text: string,
+  voiceId: string,
+): Promise<string> {
+  const taskId = await submitTTSTask(text, voiceId);
+  return pollForImage(taskId);
+}
+
 const NARRATOR_VOICE = "CwhRBWXzGAHq8TQ4Fs17"; // Roger
 
 export async function generateAllAudio(

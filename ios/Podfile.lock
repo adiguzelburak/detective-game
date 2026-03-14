@@ -33,6 +33,8 @@ PODS:
     - Yoga
   - ExpoAsset (55.0.8):
     - ExpoModulesCore
+  - ExpoAudio (55.0.8):
+    - ExpoModulesCore
   - ExpoBlur (55.0.9):
     - ExpoModulesCore
   - ExpoDomWebView (55.0.3):
@@ -2368,6 +2370,7 @@ DEPENDENCIES:
   - "EXManifests (from `../node_modules/.pnpm/expo-manifests@55.0.9_expo@55.0.6_typescript@5.9.3/node_modules/expo-manifests/ios`)"
   - "Expo (from `../node_modules/.pnpm/expo@55.0.6_@babel+core@7.29.0_@expo+dom-webview@55.0.3_@expo+metro-runtime@55.0.6_expo_3aae6e801c7e6b7071539d1131bec3a5/node_modules/expo`)"
   - "ExpoAsset (from `../node_modules/.pnpm/expo-asset@55.0.8_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+react@19.2._1fcb6a337626e761e0291c9c5aeba343/node_modules/expo-asset/ios`)"
+  - "ExpoAudio (from `../node_modules/.pnpm/expo-audio@55.0.8_expo-asset@55.0.8_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0__edd7f3b567bf36d5b839f911d82d5c1a/node_modules/expo-audio/ios`)"
   - "ExpoBlur (from `../node_modules/.pnpm/expo-blur@55.0.9_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+react@19.2.14_react@19.2.0__react@19.2.0/node_modules/expo-blur/ios`)"
   - "ExpoDomWebView (from `../node_modules/.pnpm/@expo+dom-webview@55.0.3_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+reac_cf474993a735ff90c1aad05bfb41f506/node_modules/@expo/dom-webview/ios`)"
   - "ExpoFileSystem (from `../node_modules/.pnpm/expo-file-system@55.0.10_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+react@19.2.14_react@19.2.0_/node_modules/expo-file-system/ios`)"
@@ -2497,6 +2500,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/.pnpm/expo@55.0.6_@babel+core@7.29.0_@expo+dom-webview@55.0.3_@expo+metro-runtime@55.0.6_expo_3aae6e801c7e6b7071539d1131bec3a5/node_modules/expo"
   ExpoAsset:
     :path: "../node_modules/.pnpm/expo-asset@55.0.8_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+react@19.2._1fcb6a337626e761e0291c9c5aeba343/node_modules/expo-asset/ios"
+  ExpoAudio:
+    :path: "../node_modules/.pnpm/expo-audio@55.0.8_expo-asset@55.0.8_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0__edd7f3b567bf36d5b839f911d82d5c1a/node_modules/expo-audio/ios"
   ExpoBlur:
     :path: "../node_modules/.pnpm/expo-blur@55.0.9_expo@55.0.6_react-native@0.83.2_@babel+core@7.29.0_@types+react@19.2.14_react@19.2.0__react@19.2.0/node_modules/expo-blur/ios"
   ExpoDomWebView:
@@ -2712,6 +2717,7 @@ SPEC CHECKSUMS:
   EXManifests: 2b53302deb6d7275ae26005b8014f5a1aee42a0e
   Expo: 9a502b466698a5e33c0ba6b749ef50d7f8a02477
   ExpoAsset: bdc7bc21fe25d197c3aa7547e14c12c42087d9c9
+  ExpoAudio: af1b3b6271e309bfc1ea4626284a47d3af49c7e1
   ExpoBlur: 74d9356a03efef7a699802d0ebd431fe627040a7
   ExpoDomWebView: f101fb3db4b6eec4163fca51f7507189b7e48661
   ExpoFileSystem: e1a42d7f69f7faae33f4d7d01708f7861f7bd757

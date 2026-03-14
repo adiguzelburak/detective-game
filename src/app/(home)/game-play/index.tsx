@@ -1,385 +1,419 @@
 import { Ionicons } from "@expo/vector-icons";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
-import {
-  Checkbox,
-  ControlField,
-  Description,
-  Label,
-  Separator,
-  Surface,
-} from "heroui-native";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+import { Image } from "expo-image";
+import { Surface } from "heroui-native";
 import React from "react";
-import { ActivityIndicator, View } from "react-native";
-import Animated, {
-  FadeInLeft,
-  FadeInRight,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  ZoomIn,
-  type SharedValue,
-} from "react-native-reanimated";
-import { withUniwind } from "uniwind";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../components/app-text";
 import type { UsageVariant } from "../../../components/component-presentation/types";
 import { UsageVariantFlatList } from "../../../components/component-presentation/usage-variant-flatlist";
 import {
   generateGameScenario,
-  generateAllImages,
-  generateAllAudio,
+  generateImage,
+  generateTTS,
+  NARRATOR_VOICE,
+  SUSPECT_VOICES,
   type GameScenario,
-  type GameImages,
-  type GameAudio,
 } from "../../../services/wiro";
 
-const AnimatedView = Animated.createAnimatedComponent(View);
-const StyleAnimatedView = withUniwind(Animated.View);
-const StyledIonicons = withUniwind(Ionicons);
-const StyledFontAwesome = withUniwind(FontAwesome);
+// ── Types ────────────────────────────────────────────────────────────────────
 
-interface CheckboxFieldProps {
-  isSelected: boolean;
-  onSelectedChange: (value: boolean) => void;
-  title: string;
-  description: string;
+interface SceneAssets {
+  imageUrl: string;
+  audioUrl: string;
 }
 
-const CheckboxField: React.FC<CheckboxFieldProps> = ({
-  isSelected,
-  onSelectedChange,
-  title,
-  description,
-}) => {
-  return (
-    <ControlField
-      isSelected={isSelected}
-      onSelectedChange={onSelectedChange}
-      className="items-start"
-    >
-      <ControlField.Indicator>
-        <Checkbox className="mt-0.5" />
-      </ControlField.Indicator>
-      <View className="flex-1">
-        <Label className="text-lg">
-          <Label.Text maxFontSizeMultiplier={1.2}>{title}</Label.Text>
-        </Label>
-        <Description className="text-base" maxFontSizeMultiplier={1.2}>
-          {description}
-        </Description>
-      </View>
-    </ControlField>
-  );
-};
+interface EvidenceAssets {
+  images: Record<string, string>;
+}
 
-const BasicUsage = () => {
-  const [fields, setFields] = React.useState({
-    newsletter: true,
-    marketing: false,
-    terms: false,
-  });
+interface SuspectAssets {
+  images: Record<string, string>;
+  audio: Record<string, string>;
+}
 
-  const fieldConfigs: Record<
-    keyof typeof fields,
-    { title: string; description: string }
-  > = {
-    newsletter: {
-      title: "Subscribe to newsletter",
-      description: "Get weekly updates about new features and tips",
-    },
-    marketing: {
-      title: "Marketing communications",
-      description: "Receive promotional emails and special offers",
-    },
-    terms: {
-      title: "Accept terms and conditions",
-      description: "Agree to our Terms of Service and Privacy Policy",
-    },
-  };
+// ── Step 1: Scene ────────────────────────────────────────────────────────────
 
-  const handleFieldChange = (key: keyof typeof fields) => (value: boolean) => {
-    setFields((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const fieldKeys = Object.keys(fields) as (keyof typeof fields)[];
-
-  return (
-    <View className="flex-1 items-center justify-center px-5">
-      <Surface className="py-5 w-full">
-        {fieldKeys.map((key, index) => (
-          <React.Fragment key={key}>
-            {index > 0 && <Separator className="my-4" />}
-            <CheckboxField
-              isSelected={fields[key]}
-              onSelectedChange={handleFieldChange(key)}
-              title={fieldConfigs[key].title}
-              description={fieldConfigs[key].description}
-            />
-          </React.Fragment>
-        ))}
-      </Surface>
-    </View>
-  );
-};
-
-// ------------------------------------------------------------------------------
-
-const StatesContent = () => {
-  const [defaultState, setDefaultState] = React.useState(true);
-  const [invalid, setInvalid] = React.useState(true);
-  const [disabled, setDisabled] = React.useState(true);
-
-  return (
-    <View className="flex-1 px-5 items-center justify-center">
-      <View className="flex-row gap-8">
-        <View className="items-center gap-2">
-          <Checkbox
-            isSelected={defaultState}
-            onSelectedChange={setDefaultState}
-          />
-          <AppText className="text-xs text-muted">Default</AppText>
-        </View>
-        <View className="items-center gap-2">
-          <Checkbox
-            isSelected={invalid}
-            onSelectedChange={setInvalid}
-            isInvalid
-          />
-          <AppText className="text-xs text-muted">Invalid</AppText>
-        </View>
-        <View className="items-center gap-2">
-          <Checkbox
-            isSelected={disabled}
-            onSelectedChange={setDisabled}
-            isDisabled
-          />
-          <AppText className="text-xs text-muted">Disabled</AppText>
-        </View>
-      </View>
-    </View>
-  );
-};
-
-// ------------------------------------------------------------------------------
-
-const AnimatedCustomIndicator = ({
-  isSelected,
-  isPressed,
+const SceneStep = ({
+  scenario,
+  assets,
 }: {
-  isSelected: boolean | undefined;
-  isPressed: SharedValue<boolean>;
+  scenario: GameScenario;
+  assets: SceneAssets;
 }) => {
-  const animatedStyle = useAnimatedStyle(() => {
-    return {
-      top: withTiming(isPressed.get() ? 0 : 3, { duration: 100 }),
-      left: withTiming(isPressed.get() ? 0 : 3, { duration: 100 }),
-      right: withTiming(isPressed.get() ? 0 : -3, { duration: 100 }),
-      bottom: withTiming(isPressed.get() ? 0 : -3, { duration: 100 }),
-    };
-  });
+  const player = useAudioPlayer({ uri: assets.audioUrl });
+  const status = useAudioPlayerStatus(player);
+  const insets = useSafeAreaInsets();
 
-  return (
-    <StyleAnimatedView
-      className="aspect-square items-center justify-center bg-pink-400 rounded-sm"
-      style={animatedStyle}
-    >
-      {isSelected ? (
-        <Animated.View
-          key="selected"
-          entering={ZoomIn.withInitialValues({ scale: 0.5 })}
-        >
-          <StyledFontAwesome
-            name="check"
-            size={14}
-            className="text-white mb-[1px]"
-          />
-        </Animated.View>
-      ) : (
-        <Animated.View
-          key="unselected"
-          entering={ZoomIn.withInitialValues({ scale: 0.5 })}
-        >
-          <StyledFontAwesome
-            name="times"
-            size={16}
-            className="text-white mb-0.5"
-          />
-        </Animated.View>
-      )}
-    </StyleAnimatedView>
-  );
-};
+  React.useEffect(() => {
+    player.play();
+  }, [player]);
 
-const CustomStylesContent = () => {
-  const [customBackground, setCustomBackground] = React.useState(true);
-  const [customIndicator, setCustomIndicator] = React.useState(true);
-  const [customBoth, setCustomBoth] = React.useState(true);
-
-  const isPressed = useSharedValue(false);
-
-  const handlePressIn = () => {
-    isPressed.set(true);
-  };
-
-  const handlePressOut = () => {
-    isPressed.set(false);
+  const toggleNarrator = () => {
+    if (status.playing) {
+      player.pause();
+    } else {
+      player.play();
+    }
   };
 
   return (
-    <View className="flex-1 px-5 items-center justify-center gap-12">
-      <Checkbox
-        isSelected={customIndicator}
-        onSelectedChange={setCustomIndicator}
-        className="size-6 rounded-full bg-yellow-400 overflow-visible"
+    <View className="flex-1 bg-black">
+      <Image
+        source={{ uri: assets.imageUrl }}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+      />
+      <View
+        className="flex-1 justify-end"
+        style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
       >
-        <Checkbox.Indicator
-          className="bg-transparent"
-          animation={{
-            translateX: { value: [-3, 3] },
-          }}
-          style={{ transform: [{ translateY: -2 }] }}
-          iconProps={{
-            size: 32,
-            strokeWidth: 1.5,
-            color: "blue",
-            enterDuration: 350,
-            exitDuration: 200,
-          }}
-        />
-      </Checkbox>
-
-      <Checkbox
-        isSelected={customBackground}
-        onSelectedChange={setCustomBackground}
-        className="size-8 rounded-sm bg-indigo-800 overflow-visible"
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        animation="disabled"
-      >
-        {({ isSelected }) => (
-          <AnimatedCustomIndicator
-            isSelected={isSelected}
-            isPressed={isPressed}
-          />
-        )}
-      </Checkbox>
-
-      <Checkbox
-        isSelected={customBoth}
-        onSelectedChange={setCustomBoth}
-        className="size-12 rounded-full bg-slate-200"
-      >
-        {({ isSelected }) => {
-          return isSelected ? (
-            <AnimatedView
-              key="sunny"
-              entering={FadeInLeft.springify()}
-              className="absolute inset-0 items-center justify-center rounded-full bg-slate-200"
-            >
-              <Animated.View entering={ZoomIn.springify()}>
-                <StyledIonicons
-                  name="sunny"
-                  size={24}
-                  className="text-slate-800"
-                />
-              </Animated.View>
-            </AnimatedView>
-          ) : (
-            <AnimatedView
-              key="moon"
-              entering={FadeInRight.springify()}
-              className="absolute inset-0 items-center justify-center rounded-full bg-slate-800"
-            >
-              <Animated.View entering={ZoomIn.springify()}>
-                <StyledIonicons
-                  name="moon"
-                  size={20}
-                  className="text-slate-200"
-                />
-              </Animated.View>
-            </AnimatedView>
-          );
-        }}
-      </Checkbox>
+        <View
+          className="px-6 gap-3"
+          style={{ paddingBottom: insets.bottom + 80 }}
+        >
+          <AppText className="text-white/50 text-xs uppercase tracking-widest">
+            Olay Yeri
+          </AppText>
+          <AppText className="text-white text-2xl font-bold">
+            {scenario.scenarioDetails.victimName}
+          </AppText>
+          <AppText className="text-white/80 text-sm leading-5">
+            {scenario.scene.narratorText}
+          </AppText>
+          <Pressable
+            onPress={toggleNarrator}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: "rgba(255,255,255,0.15)",
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              borderRadius: 12,
+              alignSelf: "flex-start",
+              marginTop: 4,
+            }}
+          >
+            <Ionicons
+              name={status.playing ? "pause" : "play"}
+              size={18}
+              color="white"
+            />
+            <AppText className="text-white text-sm font-medium">
+              {status.playing ? "Durakla" : "Anlatıcıyı Dinle"}
+            </AppText>
+          </Pressable>
+        </View>
+      </View>
     </View>
   );
 };
 
-// ------------------------------------------------------------------------------
+// ── Step 2: Evidence ─────────────────────────────────────────────────────────
 
-const CHECKBOX_VARIANTS: UsageVariant[] = [
-  {
-    value: "basic-usage",
-    label: "Basic usage",
-    content: <BasicUsage />,
-  },
-  {
-    value: "states",
-    label: "States",
-    content: <StatesContent />,
-  },
-  {
-    value: "custom-styles",
-    label: "Custom styles",
-    content: <CustomStylesContent />,
-  },
-];
+const EvidenceStep = ({
+  scenario,
+  assets,
+}: {
+  scenario: GameScenario;
+  assets: EvidenceAssets;
+}) => {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View className="flex-1">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: insets.top + 16,
+          paddingBottom: insets.bottom + 80,
+          gap: 16,
+        }}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+      >
+        <AppText className="text-2xl font-bold text-center">Kanıtlar</AppText>
+        <AppText className="text-sm text-muted text-center mb-2">
+          Olay yerinde bulunan kanıtları inceleyin
+        </AppText>
+        {scenario.evidences.map((evidence) => (
+          <Surface key={evidence.id} className="overflow-hidden rounded-2xl">
+            <Image
+              source={{ uri: assets.images[evidence.id] }}
+              style={{ width: "100%", height: 180 }}
+              contentFit="cover"
+            />
+            <View className="p-4 gap-1">
+              <AppText className="text-base font-bold">
+                {evidence.name}
+              </AppText>
+              <AppText className="text-sm text-muted leading-5">
+                {evidence.detailText}
+              </AppText>
+            </View>
+          </Surface>
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
+
+// ── Step 3: Suspects ─────────────────────────────────────────────────────────
+
+const SuspectCard = ({
+  suspect,
+  imageUrl,
+  audioUrl,
+}: {
+  suspect: GameScenario["suspects"][number];
+  imageUrl: string;
+  audioUrl: string;
+}) => {
+  const player = useAudioPlayer({ uri: audioUrl });
+  const status = useAudioPlayerStatus(player);
+
+  const togglePlay = () => {
+    if (status.playing) {
+      player.pause();
+    } else {
+      player.seekTo(0);
+      player.play();
+    }
+  };
+
+  return (
+    <Surface className="overflow-hidden rounded-2xl">
+      <View className="flex-row">
+        <Image
+          source={{ uri: imageUrl }}
+          style={{ width: 110, height: 140 }}
+          contentFit="cover"
+        />
+        <View className="flex-1 p-3 gap-1 justify-center">
+          <AppText className="text-base font-bold">{suspect.name}</AppText>
+          <AppText className="text-xs text-muted">
+            {suspect.relationship}
+          </AppText>
+          <Pressable
+            onPress={togglePlay}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              backgroundColor: "rgba(100,100,255,0.15)",
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 10,
+              alignSelf: "flex-start",
+              marginTop: 8,
+            }}
+          >
+            <Ionicons
+              name={status.playing ? "pause" : "play"}
+              size={14}
+              color="#818cf8"
+            />
+            <AppText className="text-sm" style={{ color: "#818cf8" }}>
+              {status.playing ? "Durdur" : "İfadeyi Dinle"}
+            </AppText>
+          </Pressable>
+        </View>
+      </View>
+    </Surface>
+  );
+};
+
+const SuspectsStep = ({
+  scenario,
+  assets,
+}: {
+  scenario: GameScenario;
+  assets: SuspectAssets;
+}) => {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <View className="flex-1">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: insets.top + 16,
+          paddingBottom: insets.bottom + 80,
+          gap: 16,
+        }}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled
+      >
+        <AppText className="text-2xl font-bold text-center">
+          Şüpheliler
+        </AppText>
+        <AppText className="text-sm text-muted text-center mb-2">
+          Her birinin ifadesini dinleyin
+        </AppText>
+        {scenario.suspects.map((suspect) => (
+          <SuspectCard
+            key={suspect.id}
+            suspect={suspect}
+            imageUrl={assets.images[suspect.id]}
+            audioUrl={assets.audio[suspect.id]}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+};
+
+// ── Main Screen ──────────────────────────────────────────────────────────────
 
 export default function GamePlayScreen() {
   const [scenario, setScenario] = React.useState<GameScenario | null>(null);
-  const [images, setImages] = React.useState<GameImages | null>(null);
-  const [audio, setAudio] = React.useState<GameAudio | null>(null);
-  const [taskStatus, setTaskStatus] = React.useState<string>("idle");
+  const [sceneAssets, setSceneAssets] = React.useState<SceneAssets | null>(
+    null,
+  );
+  const [evidenceAssets, setEvidenceAssets] =
+    React.useState<EvidenceAssets | null>(null);
+  const [suspectAssets, setSuspectAssets] =
+    React.useState<SuspectAssets | null>(null);
+  const [taskStatus, setTaskStatus] = React.useState("idle");
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
 
     async function loadGame() {
-      try {
-        setTaskStatus("Senaryo oluşturuluyor...");
-        setError(null);
+      setTaskStatus("Senaryo oluşturuluyor...");
+      setError(null);
 
-        const result = await generateGameScenario((status) => {
-          if (!cancelled) setTaskStatus(`Senaryo: ${status}`);
-        });
+      const result = await generateGameScenario((status) => {
+        if (!cancelled) setTaskStatus(`Senaryo: ${status}`);
+      });
 
-        if (cancelled) return;
+      if (cancelled) return;
+      setScenario(result);
+      setTaskStatus("Görseller ve sesler oluşturuluyor...");
 
-        setScenario(result);
-        console.log("[GamePlay] Scenario loaded:", result.scenarioDetails.victimName);
+      const style = result.scenarioDetails.globalStylePrompt;
 
-        setTaskStatus("Görseller ve sesler oluşturuluyor...");
+      // Fire ALL 11 requests in parallel
+      const sceneImageP = generateImage(
+        `${result.scene.sceneImagePrompt} ${style}`,
+      );
+      const narratorAudioP = generateTTS(
+        result.scene.narratorText,
+        NARRATOR_VOICE,
+      );
 
-        const [allImages, allAudio] = await Promise.all([
-          generateAllImages(result, (status) => {
-            if (!cancelled) setTaskStatus(status);
-          }),
-          generateAllAudio(result, (status) => {
-            if (!cancelled) setTaskStatus(status);
-          }),
-        ]);
+      const evidenceImagePs = result.evidences.map((e) =>
+        generateImage(`${e.imagePrompt} ${style}`),
+      );
 
-        if (cancelled) return;
+      const suspectImagePs = result.suspects.map((s) =>
+        generateImage(`${s.avatarImagePrompt} ${style}`),
+      );
+      const suspectAudioPs = result.suspects.map((s, i) =>
+        generateTTS(
+          s.initialTestimony,
+          SUSPECT_VOICES[i % SUSPECT_VOICES.length],
+        ),
+      );
 
-        setImages(allImages);
-        setAudio(allAudio);
-        setTaskStatus("done");
-        console.log("[GamePlay] All assets ready:", { allImages, allAudio });
-      } catch (err) {
+      // Step 1 ready: scene image + narrator audio
+      Promise.all([sceneImageP, narratorAudioP]).then(([img, aud]) => {
         if (!cancelled) {
-          const message = err instanceof Error ? err.message : "Bilinmeyen hata";
-          setError(message);
-          setTaskStatus("error");
-          console.error("[GamePlay] Load failed:", message);
+          setSceneAssets({ imageUrl: img, audioUrl: aud });
+          console.log("[GamePlay] Step 1 ready: Scene");
         }
-      }
+      });
+
+      // Step 2 ready: evidence images
+      Promise.all(evidenceImagePs).then((imgs) => {
+        if (!cancelled) {
+          const map: Record<string, string> = {};
+          result.evidences.forEach((e, i) => {
+            map[e.id] = imgs[i];
+          });
+          setEvidenceAssets({ images: map });
+          console.log("[GamePlay] Step 2 ready: Evidences");
+        }
+      });
+
+      // Step 3 ready: suspect images + audio
+      Promise.all([
+        Promise.all(suspectImagePs),
+        Promise.all(suspectAudioPs),
+      ]).then(([imgs, auds]) => {
+        if (!cancelled) {
+          const imgMap: Record<string, string> = {};
+          const audMap: Record<string, string> = {};
+          result.suspects.forEach((s, i) => {
+            imgMap[s.id] = imgs[i];
+            audMap[s.id] = auds[i];
+          });
+          setSuspectAssets({ images: imgMap, audio: audMap });
+          console.log("[GamePlay] Step 3 ready: Suspects");
+        }
+      });
+
+      // Wait for everything to settle
+      await Promise.all([
+        sceneImageP,
+        narratorAudioP,
+        ...evidenceImagePs,
+        ...suspectImagePs,
+        ...suspectAudioPs,
+      ]);
+
+      if (!cancelled) setTaskStatus("done");
     }
 
-    loadGame();
+    loadGame().catch((err) => {
+      if (!cancelled) {
+        setError(err instanceof Error ? err.message : "Bilinmeyen hata");
+        setTaskStatus("error");
+      }
+    });
+
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Build steps progressively
+  const steps: UsageVariant[] = [];
+
+  if (scenario && sceneAssets) {
+    steps.push({
+      value: "scene",
+      label: "Olay Yeri",
+      content: <SceneStep scenario={scenario} assets={sceneAssets} />,
+    });
+  }
+
+  if (scenario && evidenceAssets) {
+    steps.push({
+      value: "evidences",
+      label: "Kanıtlar",
+      content: <EvidenceStep scenario={scenario} assets={evidenceAssets} />,
+    });
+  }
+
+  if (scenario && suspectAssets) {
+    steps.push({
+      value: "suspects",
+      label: "Şüpheliler",
+      content: <SuspectsStep scenario={scenario} assets={suspectAssets} />,
+    });
+  }
 
   if (taskStatus === "error") {
     return (
@@ -394,7 +428,7 @@ export default function GamePlayScreen() {
     );
   }
 
-  if (taskStatus !== "done") {
+  if (steps.length === 0) {
     return (
       <View className="flex-1 items-center justify-center gap-4">
         <ActivityIndicator size="large" />
@@ -403,5 +437,5 @@ export default function GamePlayScreen() {
     );
   }
 
-  return <UsageVariantFlatList data={CHECKBOX_VARIANTS} />;
+  return <UsageVariantFlatList data={steps} />;
 }
