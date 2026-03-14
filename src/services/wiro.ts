@@ -298,7 +298,10 @@ async function pollForText(
     if (task.status === "task_cancel") throw new Error("Task cancelled");
 
     if (task.debugoutput) {
-      console.log("[Wiro] debugoutput received, length:", task.debugoutput.length);
+      console.log(
+        "[Wiro] debugoutput received, length:",
+        task.debugoutput.length,
+      );
       return task.debugoutput;
     }
 
@@ -364,7 +367,7 @@ JSON YAPISI:
     "globalStylePrompt": "string (English)"
   },
   "theTruth": {
-    "killerId": "suspect_1 | suspect_2 | suspect_3",
+    "killerId": "suspect_1 | suspect_2",
     "actualEvents": "string",
     "successEndingText": "string",
     "failureEndingText": "string"
@@ -376,12 +379,10 @@ JSON YAPISI:
   "evidences": [
     { "id": "evidence_1", "name": "string", "detailText": "string", "imagePrompt": "string (English)" },
     { "id": "evidence_2", "name": "string", "detailText": "string", "imagePrompt": "string (English)" },
-    { "id": "evidence_3", "name": "string", "detailText": "string", "imagePrompt": "string (English)" }
   ],
   "suspects": [
     { "id": "suspect_1", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" },
     { "id": "suspect_2", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" },
-    { "id": "suspect_3", "name": "string", "relationship": "string", "initialTestimony": "string", "secretTruth": "string", "avatarImagePrompt": "string (English)" }
   ]
 }`;
 
@@ -404,13 +405,66 @@ export async function generateGameScenario(
   return scenario;
 }
 
-export async function generateSceneImage(
+export interface GameImages {
+  sceneImageUrl: string;
+  evidenceImageUrls: Record<string, string>;
+  suspectImageUrls: Record<string, string>;
+}
+
+export async function generateAllImages(
   scenario: GameScenario,
   onStatusChange?: (status: string) => void,
-): Promise<string> {
-  const prompt = `${scenario.scene.sceneImagePrompt} ${scenario.scenarioDetails.globalStylePrompt}`;
-  console.log("[Wiro] Scene image prompt:", prompt);
+): Promise<GameImages> {
+  const style = scenario.scenarioDetails.globalStylePrompt;
 
-  const taskId = await submitImageTask(prompt);
-  return pollForImage(taskId, onStatusChange);
+  const jobs: { key: string; prompt: string }[] = [
+    { key: "scene", prompt: `${scenario.scene.sceneImagePrompt} ${style}` },
+    ...scenario.evidences.map((e) => ({
+      key: `evidence:${e.id}`,
+      prompt: `${e.imagePrompt} ${style}`,
+    })),
+    ...scenario.suspects.map((s) => ({
+      key: `suspect:${s.id}`,
+      prompt: `${s.avatarImagePrompt} ${style}`,
+    })),
+  ];
+
+  console.log(`[Wiro] Submitting ${jobs.length} image tasks in parallel...`);
+
+  const taskIds = await Promise.all(
+    jobs.map(async (job) => {
+      const taskId = await submitImageTask(job.prompt);
+      console.log(`[Wiro] Image task submitted: ${job.key} → ${taskId}`);
+      return { ...job, taskId };
+    }),
+  );
+
+  let completed = 0;
+  const results = await Promise.all(
+    taskIds.map(async ({ key, taskId }) => {
+      const url = await pollForImage(taskId);
+      completed++;
+      onStatusChange?.(`Görseller: ${completed}/${jobs.length}`);
+      console.log(`[Wiro] Image ready: ${key} → ${url}`);
+      return { key, url };
+    }),
+  );
+
+  const images: GameImages = {
+    sceneImageUrl: "",
+    evidenceImageUrls: {},
+    suspectImageUrls: {},
+  };
+
+  for (const { key, url } of results) {
+    if (key === "scene") {
+      images.sceneImageUrl = url;
+    } else if (key.startsWith("evidence:")) {
+      images.evidenceImageUrls[key.replace("evidence:", "")] = url;
+    } else if (key.startsWith("suspect:")) {
+      images.suspectImageUrls[key.replace("suspect:", "")] = url;
+    }
+  }
+
+  return images;
 }

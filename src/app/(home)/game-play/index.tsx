@@ -25,8 +25,9 @@ import type { UsageVariant } from "../../../components/component-presentation/ty
 import { UsageVariantFlatList } from "../../../components/component-presentation/usage-variant-flatlist";
 import {
   generateGameScenario,
-  generateSceneImage,
+  generateAllImages,
   type GameScenario,
+  type GameImages,
 } from "../../../services/wiro";
 
 const AnimatedView = Animated.createAnimatedComponent(View);
@@ -323,7 +324,7 @@ const CHECKBOX_VARIANTS: UsageVariant[] = [
 
 export default function GamePlayScreen() {
   const [scenario, setScenario] = React.useState<GameScenario | null>(null);
-  const [sceneImageUrl, setSceneImageUrl] = React.useState<string | null>(null);
+  const [images, setImages] = React.useState<GameImages | null>(null);
   const [taskStatus, setTaskStatus] = React.useState<string>("idle");
   const [error, setError] = React.useState<string | null>(null);
 
@@ -344,17 +345,17 @@ export default function GamePlayScreen() {
         setScenario(result);
         console.log("[GamePlay] Scenario loaded:", result.scenarioDetails.victimName);
 
-        setTaskStatus("Sahne görseli oluşturuluyor...");
+        setTaskStatus("Görseller oluşturuluyor...");
 
-        const imageUrl = await generateSceneImage(result, (status) => {
-          if (!cancelled) setTaskStatus(`Görsel: ${status}`);
+        const allImages = await generateAllImages(result, (status) => {
+          if (!cancelled) setTaskStatus(status);
         });
 
         if (cancelled) return;
 
-        setSceneImageUrl(imageUrl);
+        setImages(allImages);
         setTaskStatus("done");
-        console.log("[GamePlay] Scene image ready:", imageUrl);
+        console.log("[GamePlay] All images ready:", allImages);
       } catch (err) {
         if (!cancelled) {
           const message = err instanceof Error ? err.message : "Bilinmeyen hata";
