@@ -4,7 +4,7 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../components/app-text";
 import type { UsageVariant } from "../../../components/component-presentation/types";
@@ -60,8 +60,8 @@ const SceneStep = ({
 
   return (
     <View className="flex-1 bg-black">
-      <Pressable 
-        style={StyleSheet.absoluteFill} 
+      <Pressable
+        style={StyleSheet.absoluteFill}
         onPress={() => isExamining && setIsExamining(false)}
       >
         <Image
@@ -70,7 +70,7 @@ const SceneStep = ({
           contentFit="cover"
         />
       </Pressable>
-      
+
       {!isExamining && (
         <View
           className="flex-1 justify-end"
@@ -328,10 +328,11 @@ interface VerdictData {
   isCorrect: boolean;
   imageSource: { uri: string } | number;
   text: string;
+  audioSource: any;
 }
 
 const VerdictStep = ({ verdict }: { verdict: VerdictData }) => {
-  const player = useAudioPlayer(verdict.isCorrect ? congratsSound : failSound);
+  const player = useAudioPlayer(verdict.audioSource);
   const insets = useSafeAreaInsets();
 
   React.useEffect(() => {
@@ -384,6 +385,7 @@ export default function GamePlayScreen() {
   const [verdictLoading, setVerdictLoading] = React.useState(false);
   const [taskStatus, setTaskStatus] = React.useState("idle");
   const [error, setError] = React.useState<string | null>(null);
+  const listRef = React.useRef<FlatList<UsageVariant>>(null as any);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -496,24 +498,10 @@ export default function GamePlayScreen() {
     };
   }, []);
 
-  // Build steps progressively
-  const steps: UsageVariant[] = [];
-
-  if (scenario && sceneAssets) {
-    steps.push({
-      value: "scene",
-      label: "Olay Yeri",
-      content: <SceneStep scenario={scenario} assets={sceneAssets} />,
-    });
-  }
-
-  if (scenario && evidenceAssets) {
-    steps.push({
-      value: "evidences",
-      label: "Kanıtlar",
-      content: <EvidenceStep scenario={scenario} assets={evidenceAssets} />,
-    });
-  }
+  // Build steps progressively (Strictly in order)
+  const isStep1Ready = !!(scenario && sceneAssets);
+  const isStep2Ready = isStep1Ready && !!evidenceAssets;
+  const isStep3Ready = isStep2Ready && !!suspectAssets;
 
   const handleInterrogate = React.useCallback(
     (suspectId: string) => {
@@ -545,34 +533,61 @@ export default function GamePlayScreen() {
             isCorrect: true,
             imageSource: { uri: arrestImageUrl },
             text: scenario.theTruth.successEndingText,
+            audioSource: congratsSound,
           });
         } catch {
           setVerdict({
             isCorrect: true,
             imageSource: { uri: suspectAssets.images[suspectId] },
             text: scenario.theTruth.successEndingText,
+            audioSource: congratsSound,
           });
         }
         setVerdictLoading(false);
+        setTimeout(() => {
+          listRef.current?.scrollToEnd({ animated: true });
+        }, 100);
       } else {
         setVerdict({
           isCorrect: false,
           imageSource: angryImage,
           text: scenario.theTruth.failureEndingText,
+          audioSource: failSound,
         });
+        setTimeout(() => {
+          listRef.current?.scrollToEnd({ animated: true });
+        }, 100);
       }
     },
     [scenario, suspectAssets],
   );
 
-  if (scenario && suspectAssets) {
+  const steps: UsageVariant[] = [];
+
+  if (isStep1Ready) {
+    steps.push({
+      value: "scene",
+      label: "Olay Yeri",
+      content: <SceneStep scenario={scenario!} assets={sceneAssets!} />,
+    });
+  }
+
+  if (isStep2Ready) {
+    steps.push({
+      value: "evidences",
+      label: "Kanıtlar",
+      content: <EvidenceStep scenario={scenario!} assets={evidenceAssets!} />,
+    });
+  }
+
+  if (isStep3Ready) {
     steps.push({
       value: "suspects",
       label: "Şüpheliler",
       content: (
         <SuspectsStep
-          scenario={scenario}
-          assets={suspectAssets}
+          scenario={scenario!}
+          assets={suspectAssets!}
           onInterrogate={handleInterrogate}
           onAccuse={handleAccuse}
         />
@@ -601,7 +616,9 @@ export default function GamePlayScreen() {
     );
   }
 
-  if (steps.length === 0) {
+  // Loading screen blocking only if step 1 is not yet ready.
+  // We still show loading overlay if verdict is generating
+  if (!isStep1Ready) {
     return (
       <GameLoading
         status={taskStatus}
@@ -611,7 +628,7 @@ export default function GamePlayScreen() {
 
   return (
     <View className="flex-1">
-      <UsageVariantFlatList data={steps} />
+      <UsageVariantFlatList data={steps} listRef={listRef} />
       {verdictLoading && (
         <View style={[StyleSheet.absoluteFill, { zIndex: 50, backgroundColor: "rgba(0,0,0,0.8)" }]}>
           <GameLoading status="Tutuklama görseli oluşturuluyor..." />

@@ -1,7 +1,7 @@
 import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
 import { useToast } from 'heroui-native';
-import { memo, useCallback, useRef, useState, useEffect } from 'react';
+import { memo, useCallback, useImperativeHandle, useRef, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -31,6 +31,7 @@ const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 interface UsageVariantFlatListProps {
   data: UsageVariant[];
   scrollEnabled?: boolean;
+  listRef?: React.RefObject<FlatList<UsageVariant>>;
 }
 
 type VariantItemProps = {
@@ -84,6 +85,7 @@ VariantItem.displayName = 'VariantItem';
 export const UsageVariantFlatList = ({
   data,
   scrollEnabled = true,
+  listRef: externalListRef,
 }: UsageVariantFlatListProps) => {
   const [currentVariant, setCurrentVariant] = useState<UsageVariant>(data[0]!);
 
@@ -99,21 +101,8 @@ export const UsageVariantFlatList = ({
 
   const applyBlur = Platform.OS === 'ios' && !reduceTransparencyEnabled;
 
-  const listRef = useRef<FlatList<UsageVariant>>(null);
-
-  const prevDataLength = useRef(data.length);
-  useEffect(() => {
-    if (data.length > prevDataLength.current) {
-      setTimeout(() => {
-        listRef.current?.scrollToEnd({ animated: true });
-        const newVariant = data[data.length - 1];
-        if (newVariant) {
-          setCurrentVariant(newVariant);
-        }
-      }, 100);
-    }
-    prevDataLength.current = data.length;
-  }, [data.length, data]);
+  const internalListRef = useRef<FlatList<UsageVariant>>(null);
+  const listRef = externalListRef || internalListRef;
 
   const handleViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: Array<{ item: UsageVariant }> }) => {
