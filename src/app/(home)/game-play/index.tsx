@@ -51,70 +51,71 @@ const SceneStep = ({
   assets: SceneAssets;
 }) => {
   const player = useAudioPlayer({ uri: assets.audioUrl });
-  const status = useAudioPlayerStatus(player);
   const insets = useSafeAreaInsets();
+  const [isExamining, setIsExamining] = React.useState(false);
 
   React.useEffect(() => {
     player.play();
   }, [player]);
 
-  const toggleNarrator = () => {
-    if (status.playing) {
-      player.pause();
-    } else {
-      player.play();
-    }
-  };
-
   return (
     <View className="flex-1 bg-black">
-      <Image
-        source={{ uri: assets.imageUrl }}
-        style={StyleSheet.absoluteFill}
-        contentFit="cover"
-      />
-      <View
-        className="flex-1 justify-end"
-        style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+      <Pressable 
+        style={StyleSheet.absoluteFill} 
+        onPress={() => isExamining && setIsExamining(false)}
       >
+        <Image
+          source={{ uri: assets.imageUrl }}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+        />
+      </Pressable>
+      
+      {!isExamining && (
         <View
-          className="px-6 gap-3"
-          style={{ paddingBottom: insets.bottom + 80 }}
+          className="flex-1 justify-end"
+          style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+          pointerEvents="box-none"
         >
-          <AppText className="text-white/50 text-xs uppercase tracking-widest">
-            Olay Yeri
-          </AppText>
-          <AppText className="text-white text-2xl font-bold">
-            {scenario.scenarioDetails.victimName}
-          </AppText>
-          <AppText className="text-white/80 text-sm leading-5">
-            {scenario.scene.narratorText}
-          </AppText>
-          <Pressable
-            onPress={toggleNarrator}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              backgroundColor: "rgba(255,255,255,0.15)",
-              paddingHorizontal: 14,
-              paddingVertical: 10,
-              borderRadius: 12,
-              alignSelf: "flex-start",
-              marginTop: 4,
-            }}
+          <View
+            className="px-6 gap-3"
+            style={{ paddingBottom: insets.bottom + 80 }}
           >
-            <Ionicons
-              name={status.playing ? "pause" : "play"}
-              size={18}
-              color="white"
-            />
-            <AppText className="text-white text-sm font-medium">
-              {status.playing ? "Durakla" : "Anlatıcıyı Dinle"}
+            <AppText className="text-white/50 text-xs uppercase tracking-widest">
+              Olay Yeri
             </AppText>
-          </Pressable>
+            <AppText className="text-white text-2xl font-bold">
+              {scenario.scenarioDetails.victimName}
+            </AppText>
+            <AppText className="text-white/80 text-sm leading-5">
+              {scenario.scene.narratorText}
+            </AppText>
+            <Pressable
+              onPress={() => setIsExamining(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: "rgba(255,255,255,0.15)",
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderRadius: 12,
+                alignSelf: "flex-start",
+                marginTop: 4,
+              }}
+            >
+              <Ionicons
+                name="search"
+                size={18}
+                color="white"
+              />
+              <AppText className="text-white text-sm font-medium">
+                Görseli İncele
+              </AppText>
+            </Pressable>
+          </View>
         </View>
-      </View>
+      )}
     </View>
   );
 };
@@ -151,7 +152,7 @@ const EvidenceStep = ({
           <Surface key={evidence.id} className="overflow-hidden rounded-2xl">
             <Image
               source={{ uri: assets.images[evidence.id] }}
-              style={{ width: "100%", height: 180 }}
+              style={{ width: "100%", height: 180, borderRadius: 16 }}
               contentFit="cover"
             />
             <View className="p-4 gap-1">
@@ -564,7 +565,7 @@ export default function GamePlayScreen() {
     [scenario, suspectAssets],
   );
 
-  if (scenario && suspectAssets && !verdict) {
+  if (scenario && suspectAssets) {
     steps.push({
       value: "suspects",
       label: "Şüpheliler",
@@ -600,13 +601,22 @@ export default function GamePlayScreen() {
     );
   }
 
-  if (steps.length === 0 || verdictLoading) {
+  if (steps.length === 0) {
     return (
       <GameLoading
-        status={verdictLoading ? "Tutuklama görseli oluşturuluyor..." : taskStatus}
+        status={taskStatus}
       />
     );
   }
 
-  return <UsageVariantFlatList data={steps} />;
+  return (
+    <View className="flex-1">
+      <UsageVariantFlatList data={steps} />
+      {verdictLoading && (
+        <View style={[StyleSheet.absoluteFill, { zIndex: 50, backgroundColor: "rgba(0,0,0,0.8)" }]}>
+          <GameLoading status="Tutuklama görseli oluşturuluyor..." />
+        </View>
+      )}
+    </View>
+  );
 }

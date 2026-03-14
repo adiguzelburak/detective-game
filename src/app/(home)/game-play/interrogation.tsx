@@ -14,7 +14,6 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -189,7 +188,6 @@ export default function InterrogationScreen() {
   const [messages, setMessages] = React.useState<ChatMessage[]>([]);
   const [isProcessing, setIsProcessing] = React.useState(false);
   const [isRecording, setIsRecording] = React.useState(false);
-  const [textInput, setTextInput] = React.useState("");
   const [selectedEvidence, setSelectedEvidence] = React.useState<string | null>(
     null,
   );
@@ -318,13 +316,6 @@ export default function InterrogationScreen() {
       ]);
       setIsProcessing(false);
     }
-  };
-
-  const handleSendText = () => {
-    if (!textInput.trim() || isProcessing) return;
-    const msg = textInput.trim();
-    setTextInput("");
-    sendMessage(msg);
   };
 
   const renderMessage = ({ item }: { item: ChatMessage }) => {
@@ -459,66 +450,32 @@ export default function InterrogationScreen() {
           paddingBottom: insets.bottom + 12,
           flexDirection: "row",
           alignItems: "center",
+          justifyContent: "center",
           gap: 8,
         }}
       >
-        <TextInput
-          value={textInput}
-          onChangeText={setTextInput}
-          placeholder="Sorunuzu yazın..."
-          placeholderTextColor="#666"
-          editable={!isProcessing && !isRecording}
-          onSubmitEditing={handleSendText}
-          returnKeyType="send"
+        <Pressable
+          onPress={toggleRecording}
+          disabled={isProcessing}
           style={{
-            flex: 1,
-            height: 44,
-            backgroundColor: "rgba(255,255,255,0.08)",
-            borderRadius: 22,
-            paddingHorizontal: 16,
-            color: "white",
-            fontSize: 14,
+            width: 64,
+            height: 64,
+            borderRadius: 32,
+            backgroundColor: isRecording
+              ? "#ef4444"
+              : isProcessing
+                ? "#555"
+                : "#6366f1",
+            alignItems: "center",
+            justifyContent: "center",
           }}
-        />
-        {textInput.trim() ? (
-          <Pressable
-            onPress={handleSendText}
-            disabled={isProcessing}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              backgroundColor: isProcessing ? "#555" : "#6366f1",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons name="send" size={18} color="white" />
-          </Pressable>
-        ) : (
-          <Pressable
-            onPress={toggleRecording}
-            disabled={isProcessing}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              backgroundColor: isRecording
-                ? "#ef4444"
-                : isProcessing
-                  ? "#555"
-                  : "#6366f1",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name={isRecording ? "stop" : "mic"}
-              size={20}
-              color="white"
-            />
-          </Pressable>
-        )}
+        >
+          <Ionicons
+            name={isRecording ? "stop" : "mic"}
+            size={32}
+            color="white"
+          />
+        </Pressable>
       </View>
     </View>
   );
