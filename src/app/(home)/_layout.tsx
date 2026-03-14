@@ -1,5 +1,6 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import { useThemeColor, useToast } from "heroui-native";
 import { useCallback, useEffect, useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
@@ -81,13 +82,13 @@ export default function Layout() {
 
   return (
     <View className="flex-1 bg-background">
+      <StatusBar hidden={true} />
       <Stack
         screenOptions={{
           headerTitleAlign: "center",
           headerTransparent: true,
-          headerBlurEffect: isDark ? "dark" : "light",
           headerTintColor: themeColorForeground,
-
+          headerBackButtonDisplayMode: "minimal",
           gestureEnabled: true,
           gestureDirection: "horizontal",
           fullScreenGestureEnabled: isLiquidGlassAvailable() ? false : true,

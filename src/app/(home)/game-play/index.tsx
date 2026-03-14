@@ -19,11 +19,16 @@ import { setGameData } from "../../../services/game-store";
 import {
   generateGameScenario,
   generateImage,
+  generateImageEdit,
   generateTTS,
   NARRATOR_VOICE,
   SUSPECT_VOICES,
   type GameScenario,
 } from "../../../services/wiro";
+
+const angryImage = require("../../../../assets/angry.jpg");
+const congratsSound = require("../../../../assets/congrats.mp3");
+const failSound = require("../../../../assets/fail.mp3");
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -176,11 +181,13 @@ const SuspectCard = ({
   imageUrl,
   audioUrl,
   onInterrogate,
+  onAccuse,
 }: {
   suspect: GameScenario["suspects"][number];
   imageUrl: string;
   audioUrl: string;
   onInterrogate: () => void;
+  onAccuse: () => void;
 }) => {
   const player = useAudioPlayer({ uri: audioUrl });
   const status = useAudioPlayerStatus(player);
@@ -247,6 +254,25 @@ const SuspectCard = ({
               </AppText>
             </Pressable>
           </View>
+          <Pressable
+            onPress={onAccuse}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              backgroundColor: "rgba(251,191,36,0.15)",
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderRadius: 10,
+              marginTop: 6,
+            }}
+          >
+            <Ionicons name="hand-left" size={14} color="#f59e0b" />
+            <AppText className="text-sm font-bold" style={{ color: "#f59e0b" }}>
+              Suçlu Bu!
+            </AppText>
+          </Pressable>
         </View>
       </View>
     </Surface>
@@ -257,10 +283,12 @@ const SuspectsStep = ({
   scenario,
   assets,
   onInterrogate,
+  onAccuse,
 }: {
   scenario: GameScenario;
   assets: SuspectAssets;
   onInterrogate: (suspectId: string) => void;
+  onAccuse: (suspectId: string) => void;
 }) => {
   const insets = useSafeAreaInsets();
 
@@ -290,9 +318,56 @@ const SuspectsStep = ({
             imageUrl={assets.images[suspect.id]}
             audioUrl={assets.audio[suspect.id]}
             onInterrogate={() => onInterrogate(suspect.id)}
+            onAccuse={() => onAccuse(suspect.id)}
           />
         ))}
       </ScrollView>
+    </View>
+  );
+};
+
+// ── Step 4: Verdict ──────────────────────────────────────────────────────────
+
+interface VerdictData {
+  isCorrect: boolean;
+  imageSource: { uri: string } | number;
+  text: string;
+}
+
+const VerdictStep = ({ verdict }: { verdict: VerdictData }) => {
+  const player = useAudioPlayer(verdict.isCorrect ? congratsSound : failSound);
+  const insets = useSafeAreaInsets();
+
+  React.useEffect(() => {
+    player.play();
+  }, [player]);
+
+  return (
+    <View className="flex-1 bg-black">
+      <Image
+        source={verdict.imageSource}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+      />
+      <View
+        className="flex-1 justify-end"
+        style={{ backgroundColor: "rgba(0,0,0,0.6)" }}
+      >
+        <View
+          className="px-6 gap-4"
+          style={{ paddingBottom: insets.bottom + 80 }}
+        >
+          <AppText
+            className="text-3xl font-bold text-center"
+            style={{ color: verdict.isCorrect ? "#22c55e" : "#ef4444" }}
+          >
+            {verdict.isCorrect ? "Tebrikler Dedektif!" : "Yanlış Kişi!"}
+          </AppText>
+          <AppText className="text-white/90 text-sm leading-6 text-center">
+            {verdict.text}
+          </AppText>
+        </View>
+      </View>
     </View>
   );
 };
@@ -309,6 +384,7 @@ export default function GamePlayScreen() {
     React.useState<EvidenceAssets | null>(null);
   const [suspectAssets, setSuspectAssets] =
     React.useState<SuspectAssets | null>(null);
+  const [verdict, setVerdict] = React.useState<VerdictData | null>(null);
   const [taskStatus, setTaskStatus] = React.useState("idle");
   const [error, setError] = React.useState<string | null>(null);
 
@@ -452,7 +528,47 @@ export default function GamePlayScreen() {
     [router],
   );
 
-  if (scenario && suspectAssets) {
+  const handleAccuse = React.useCallback(
+    async (suspectId: string) => {
+      if (!scenario || !suspectAssets) return;
+
+      const isCorrect = scenario.theTruth.killerId === suspectId;
+      const suspect = scenario.suspects.find((s) => s.id === suspectId);
+      if (!suspect) return;
+
+      if (isCorrect) {
+        setTaskStatus("Tutuklama görseli oluşturuluyor...");
+        try {
+          const arrestPrompt = `A medium shot of ${suspect.name} with a defeated, somber expression, being led away by an unseen police officer whose hand is firmly on his shoulder. His hands are cuffed behind his back with metal handcuffs. He is outside in a rain-slicked city alleyway, near the open door of a flashing police cruiser. Harsh light from the car's emergency lights illuminates the side of his face. Dramatic shadows, no text, no letters, no words, no watermarks, no typography.`;
+          const arrestImageUrl = await generateImageEdit(
+            suspectAssets.images[suspectId],
+            arrestPrompt,
+          );
+          setVerdict({
+            isCorrect: true,
+            imageSource: { uri: arrestImageUrl },
+            text: scenario.theTruth.successEndingText,
+          });
+        } catch {
+          setVerdict({
+            isCorrect: true,
+            imageSource: { uri: suspectAssets.images[suspectId] },
+            text: scenario.theTruth.successEndingText,
+          });
+        }
+        setTaskStatus("done");
+      } else {
+        setVerdict({
+          isCorrect: false,
+          imageSource: angryImage,
+          text: scenario.theTruth.failureEndingText,
+        });
+      }
+    },
+    [scenario, suspectAssets],
+  );
+
+  if (scenario && suspectAssets && !verdict) {
     steps.push({
       value: "suspects",
       label: "Şüpheliler",
@@ -461,8 +577,17 @@ export default function GamePlayScreen() {
           scenario={scenario}
           assets={suspectAssets}
           onInterrogate={handleInterrogate}
+          onAccuse={handleAccuse}
         />
       ),
+    });
+  }
+
+  if (verdict) {
+    steps.push({
+      value: "verdict",
+      label: verdict.isCorrect ? "Çözüldü!" : "Başarısız",
+      content: <VerdictStep verdict={verdict} />,
     });
   }
 

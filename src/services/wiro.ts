@@ -515,6 +515,41 @@ export async function generateImage(prompt: string): Promise<string> {
   return pollForImage(taskId);
 }
 
+export async function generateImageEdit(
+  inputImageUrl: string,
+  prompt: string,
+): Promise<string> {
+  const headers = getAuthHeaders();
+
+  const formData = new FormData();
+  formData.append("inputImage", inputImageUrl);
+  formData.append("prompt", prompt);
+  formData.append("steps", "30");
+  formData.append("scale", "4");
+  formData.append("samples", "1");
+  formData.append("seed", "0");
+  formData.append("width", "1024");
+  formData.append("height", "1024");
+
+  const res = await fetch(IMAGE_RUN_URL, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const t = await res.text();
+    throw new Error(`Wiro Image Edit error (${res.status}): ${t}`);
+  }
+
+  const data: RunTaskResponse = await res.json();
+  if (!data.result || data.errors.length > 0) {
+    throw new Error(`Image Edit submit failed: ${data.errors.join(", ")}`);
+  }
+
+  return pollForImage(data.taskid);
+}
+
 export async function generateTTS(
   text: string,
   voiceId: string,
