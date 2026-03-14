@@ -4,17 +4,12 @@ import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import React from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../components/app-text";
 import type { UsageVariant } from "../../../components/component-presentation/types";
 import { UsageVariantFlatList } from "../../../components/component-presentation/usage-variant-flatlist";
+import { GameLoading } from "../../../components/game-loading";
 import { setGameData } from "../../../services/game-store";
 import {
   generateGameScenario,
@@ -385,6 +380,7 @@ export default function GamePlayScreen() {
   const [suspectAssets, setSuspectAssets] =
     React.useState<SuspectAssets | null>(null);
   const [verdict, setVerdict] = React.useState<VerdictData | null>(null);
+  const [verdictLoading, setVerdictLoading] = React.useState(false);
   const [taskStatus, setTaskStatus] = React.useState("idle");
   const [error, setError] = React.useState<string | null>(null);
 
@@ -537,7 +533,7 @@ export default function GamePlayScreen() {
       if (!suspect) return;
 
       if (isCorrect) {
-        setTaskStatus("Tutuklama görseli oluşturuluyor...");
+        setVerdictLoading(true);
         try {
           const arrestPrompt = `A medium shot of ${suspect.name} with a defeated, somber expression, being led away by an unseen police officer whose hand is firmly on his shoulder. His hands are cuffed behind his back with metal handcuffs. He is outside in a rain-slicked city alleyway, near the open door of a flashing police cruiser. Harsh light from the car's emergency lights illuminates the side of his face. Dramatic shadows, no text, no letters, no words, no watermarks, no typography.`;
           const arrestImageUrl = await generateImageEdit(
@@ -556,7 +552,7 @@ export default function GamePlayScreen() {
             text: scenario.theTruth.successEndingText,
           });
         }
-        setTaskStatus("done");
+        setVerdictLoading(false);
       } else {
         setVerdict({
           isCorrect: false,
@@ -593,7 +589,7 @@ export default function GamePlayScreen() {
 
   if (taskStatus === "error") {
     return (
-      <View className="flex-1 items-center justify-center px-5">
+      <View className="flex-1 items-center justify-center px-5 bg-black">
         <AppText className="text-danger text-center text-lg">
           Senaryo yüklenemedi
         </AppText>
@@ -604,12 +600,11 @@ export default function GamePlayScreen() {
     );
   }
 
-  if (steps.length === 0) {
+  if (steps.length === 0 || verdictLoading) {
     return (
-      <View className="flex-1 items-center justify-center gap-4">
-        <ActivityIndicator size="large" />
-        <AppText className="text-muted text-sm">{taskStatus}</AppText>
-      </View>
+      <GameLoading
+        status={verdictLoading ? "Tutuklama görseli oluşturuluyor..." : taskStatus}
+      />
     );
   }
 

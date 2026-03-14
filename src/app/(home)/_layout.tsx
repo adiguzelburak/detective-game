@@ -125,9 +125,13 @@ export default function Layout() {
         <Stack.Screen
           name="game-play/index"
           options={{
-            headerShown: true,
-            headerTransparent: true,
-            title: "",
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen
+          name="game-play/interrogation"
+          options={{
+            headerShown: false,
           }}
         />
         <Stack.Screen
